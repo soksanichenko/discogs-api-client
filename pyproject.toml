@@ -3,12 +3,12 @@ name = "discogs-api-client"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
-    "httpx==0.28.1",
+    "httpx==0.29.0",
     "oauthlib==4.0.1",
     "python-dotenv==1.2.4",
     "starlette==1.10.0",
     "uvicorn==0.54.0",
-    "PyYAML==6.0.3",
+    "PyYAML==6.0.4",
 ]
 
 [tool.setuptools.packages.find]
