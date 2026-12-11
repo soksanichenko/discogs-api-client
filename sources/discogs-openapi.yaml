@@ -3855,6 +3855,30 @@ paths:
           maxLength: 500
           pattern: ^[\s\S]*$
         example: jerome99
+      - name: sort
+        in: query
+        description: >
+          Sort search results by this field: score (most relevant to the
+          search query), title (title of the release), have (most collected),
+          want (most wanted), hot (popular releases), date_added,
+          date_changed, or year (year of the release). A value that is not in
+          this list is ignored.
+        schema:
+          type: string
+          enum: [score, title, have, want, hot, date_added, date_changed, year]
+          default: score
+        example: score
+      - name: sort_order
+        in: query
+        description: >
+          The direction to sort in. The default is desc for every sort, so
+          sort=title runs from Z to A and sort=year returns the newest first.
+          A value that is not in this list is ignored.
+        schema:
+          type: string
+          enum: [asc, desc]
+          default: desc
+        example: asc
       responses:
         '200':
           description: OK
