@@ -4,3 +4,6 @@ __pycache__/
 *.pyc
 .env
 .oauth_token.json
+
+# Saved copy of the official Discogs API docs (reference only)
+discogs-api-docs/
