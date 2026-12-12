@@ -60,7 +60,7 @@ python sources/proxy.py
 # then open http://localhost:8777/oauth/start
 ```
 
-Once authorized, all proxied requests are signed automatically. The access token is kept in a signed, httpOnly session cookie in your browser (not on the server) — each browser/user authorizes independently. Set `DISCOGS_SECRET_KEY` to a stable random value so sessions survive a server restart; otherwise an ephemeral key is generated at startup and everyone is logged out on restart.
+Once authorized, all proxied requests are signed automatically. The access token is kept in a signed (not encrypted), httpOnly session cookie in your browser (not on the server) for 30 days — each browser/user authorizes independently. The cookie is never forwarded to Discogs. Discogs tokens do not expire, so to invalidate a leaked cookie revoke the application at Discogs (Settings → Applications); `/oauth/revoke` only clears the cookie in this browser. Set `DISCOGS_SECRET_KEY` to a stable random value so sessions survive a server restart; otherwise an ephemeral key is generated at startup and everyone is logged out on restart.
 
 ### Manual auth via Swagger UI
 
