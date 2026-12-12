@@ -31,6 +31,7 @@ import logging
 import os
 import re
 import secrets
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -142,7 +143,27 @@ async def lifespan(app):
         await _redis.aclose()
 
 
-_pending_tokens: dict[str, str] = {}  # request oauth_token → oauth_token_secret
+# request oauth_token → (oauth_token_secret, expiry timestamp). Entries live only
+# while the user is on the Discogs authorization page, so they expire quickly and
+# the dict is capped (oldest dropped first): /oauth/start is unauthenticated.
+_PENDING_TTL = 15 * 60
+_PENDING_MAX = 1000
+_pending_tokens: dict[str, tuple[str, float]] = {}
+
+
+def _remember_pending(oauth_token: str, oauth_token_secret: str) -> None:
+    now = time.monotonic()
+    for token in [t for t, (_, exp) in _pending_tokens.items() if exp <= now]:
+        del _pending_tokens[token]
+    while len(_pending_tokens) >= _PENDING_MAX:
+        del _pending_tokens[next(iter(_pending_tokens))]
+    _pending_tokens[oauth_token] = (oauth_token_secret, now + _PENDING_TTL)
+
+
+def _take_pending(oauth_token: str) -> str:
+    """Remove and return the secret of a pending request token ('' if unknown or expired)."""
+    secret, expires = _pending_tokens.pop(oauth_token, ('', 0.0))
+    return secret if expires > time.monotonic() else ''
 
 
 def _asset_version(path: Path) -> str:
@@ -175,6 +196,21 @@ _HOP_BY_HOP = frozenset(
         'transfer-encoding',
         'upgrade',
         'content-encoding',
+    ]
+)
+
+# Client headers that must not reach Discogs: the session cookie carries this
+# browser's OAuth token *and its secret*, and the forwarding headers are set by
+# our own reverse proxy.
+_NO_FORWARD = frozenset(
+    [
+        'cookie',
+        'forwarded',
+        'x-forwarded-for',
+        'x-forwarded-host',
+        'x-forwarded-port',
+        'x-forwarded-proto',
+        'x-real-ip',
     ]
 )
 
@@ -299,7 +335,8 @@ async def oauth_start(request: Request) -> Response:
     if resp.status_code != 200:
         logger.error('Request token failed %s: %s', resp.status_code, resp.text)
         return HTMLResponse(
-            f'<h1>Error</h1><p>Discogs returned {resp.status_code}: {resp.text}</p>',
+            f'<h1>Error</h1><p>Discogs returned {resp.status_code}: '
+            f'{html.escape(resp.text)}</p>',
             status_code=502,
         )
 
@@ -312,7 +349,10 @@ async def oauth_start(request: Request) -> Response:
             '<h1>Error</h1><p>No oauth_token in Discogs response.</p>', status_code=502
         )
 
-    _pending_tokens[oauth_token] = oauth_token_secret
+    _remember_pending(oauth_token, oauth_token_secret)
+    # Bind the flow to this browser: the callback must come back with the same
+    # request token, so a link built from someone else's flow is rejected.
+    request.session['oauth_request_token'] = oauth_token
     logger.info('OAuth: redirecting to Discogs authorize')
 
     return RedirectResponse(
@@ -331,8 +371,9 @@ async def oauth_callback(request: Request) -> HTMLResponse:
             status_code=400,
         )
 
-    oauth_token_secret = _pending_tokens.pop(oauth_token, '')
-    if not oauth_token_secret:
+    expected_token = request.session.pop('oauth_request_token', '')
+    oauth_token_secret = _take_pending(oauth_token)
+    if not oauth_token_secret or expected_token != oauth_token:
         return HTMLResponse(
             '<h1>Error</h1><p>Unknown oauth_token — please <a href="/oauth/start">start again</a>.</p>',
             status_code=400,
@@ -354,7 +395,8 @@ async def oauth_callback(request: Request) -> HTMLResponse:
     if resp.status_code != 200:
         logger.error('Access token failed %s: %s', resp.status_code, resp.text)
         return HTMLResponse(
-            f'<h1>Error</h1><p>Discogs returned {resp.status_code}: {resp.text}</p>',
+            f'<h1>Error</h1><p>Discogs returned {resp.status_code}: '
+            f'{html.escape(resp.text)}</p>',
             status_code=502,
         )
 
@@ -388,7 +430,8 @@ async def proxy(request: Request) -> Response:
     headers = {
         k: v
         for k, v in request.headers.items()
-        if k.lower() not in _HOP_BY_HOP | {'host', 'content-length', 'accept-encoding'}
+        if k.lower()
+        not in _HOP_BY_HOP | _NO_FORWARD | {'host', 'content-length', 'accept-encoding'}
     }
     headers.setdefault(
         'User-Agent',
@@ -464,7 +507,9 @@ app.add_middleware(
     SessionMiddleware,
     secret_key=SECRET_KEY,
     session_cookie='discogs_session',
-    max_age=60 * 60 * 24 * 365,  # 1 year — Discogs access tokens don't expire
+    # The cookie holds the OAuth access token and secret, and Discogs tokens
+    # never expire, so this is the only limit on a leaked cookie.
+    max_age=60 * 60 * 24 * 30,
     same_site='lax',
     https_only=BASE_URL.startswith('https://'),
 )
