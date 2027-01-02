@@ -40,6 +40,10 @@
     image: "{{ discogs_api_client_container_name }}:local"
     restart_policy: always
     state: started
+    cap_drop: "{{ discogs_api_client_cap_drop }}"
+    security_opts: "{{ discogs_api_client_security_opts }}"
+    read_only: "{{ discogs_api_client_read_only }}"
+    tmpfs: "{{ discogs_api_client_tmpfs }}"
     networks:
       - name: "{{ docker_network }}"
     env:

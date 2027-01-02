@@ -1,6 +1,16 @@
 ---
 discogs_api_client_container_name: 'discogs-api-client'
 discogs_api_client_port: 8777
+
+# Container hardening: the service runs as the image's fixed non-root user
+# (UID 10001) and needs no capability; the only writable path is /tmp.
+discogs_api_client_cap_drop:
+  - ALL
+discogs_api_client_security_opts:
+  - no-new-privileges:true
+discogs_api_client_read_only: true
+discogs_api_client_tmpfs:
+  - /tmp:rw,noexec,nosuid,size=64m
 discogs_api_client_data_path: "{{ docker_volumes_directory }}/discogs-api-client"
 discogs_api_client_consumer_key: ''
 discogs_api_client_consumer_secret: ''

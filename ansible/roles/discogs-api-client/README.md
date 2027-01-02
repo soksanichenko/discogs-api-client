@@ -37,6 +37,13 @@ cd ansible
 ansible-playbook playbooks/deploy.yml
 ```
 
+## Container hardening
+
+The container runs as the image's fixed non-root user (UID `10001`, set in `sources/Dockerfile`) with `cap_drop: [ALL]`, `no-new-privileges:true` and a read-only root filesystem (`discogs_api_client_cap_drop`, `_security_opts`, `_read_only`, `_tmpfs`). The service mounts no volume and writes no file at run time (its cache is Redis), so nothing is `chown`ed and `PYTHONDONTWRITEBYTECODE=1` keeps Python from trying to write `.pyc` files.
+
+- `/tmp` is a small `noexec` tmpfs as a precaution for libraries that want a scratch directory; a smoke test in throwaway containers (this image, a throwaway Redis, the same flags) served every page and the OpenAPI document and reached Redis both with and without it, so it is not required today.
+- No exceptions: no capability is added back and there is no other writable path.
+
 ## Notes
 
 - Deployment is from the local working copy — no git push required before deploying.
